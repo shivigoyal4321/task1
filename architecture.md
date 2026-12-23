@@ -24,3 +24,46 @@ To survive a single Availability Zone (AZ) failure, all layers are deployed acro
 ## 5. Cost Trade-Off
 * **Decision:** Using **RDS PostgreSQL Multi-AZ** (primary + standby across two zones) roughly **doubles the database cost** compared to a Single-AZ instance.
 * **Why it's worth it:** During the critical 30-minute daily application window, a Single-AZ outage would take the entire portal offline. Multi-AZ provides automatic failover in ~60–120 seconds, keeping the API available as required.
+  
+```mermaid
+flowchart TB
+    Student["Student Browser (HTTPS)"] -->|"Port 443"| DNS["Route 53 (DNS)"]
+    DNS -->|"Port 443"| ALB
+
+    subgraph VPC ["AWS VPC"]
+        direction TB
+
+        subgraph AZ_A ["Availability Zone A"]
+            direction TB
+            subgraph Pub_A ["Public Subnet (0.0.0.0/0 -> IGW)"]
+                ALB["Application Load Balancer (ALB)"]
+                NAT_A["NAT Gateway"]
+            end
+            subgraph PrivApp_A ["Private App Subnet (0.0.0.0/0 -> NAT)"]
+                API_A["ECS Fargate API"]
+            end
+            subgraph PrivDB_A ["Private DB Subnet (No Internet)"]
+                DB_Primary[("RDS PostgreSQL (Primary)")]
+            end
+        end
+
+        subgraph AZ_B ["Availability Zone B"]
+            direction TB
+            subgraph Pub_B ["Public Subnet (0.0.0.0/0 -> IGW)"]
+                NAT_B["NAT Gateway"]
+            end
+            subgraph PrivApp_B ["Private App Subnet (0.0.0.0/0 -> NAT)"]
+                API_B["ECS Fargate API"]
+            end
+            subgraph PrivDB_B ["Private DB Subnet (No Internet)"]
+                DB_Standby[("RDS PostgreSQL (Standby)")]
+            end
+        end
+    end
+
+    ALB -->|"Port 8080"| API_A
+    ALB -->|"Port 8080"| API_B
+    API_A -->|"Port 5432"| DB_Primary
+    API_B -->|"Port 5432"| DB_Primary
+    DB_Primary -.->|"Sync Replication"| DB_Standby
+```
