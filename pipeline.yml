@@ -1,0 +1,90 @@
+# ==============================================================================
+# NOTE: Design demonstration only — AWS deploy, health check, and rollback steps
+# below are PSEUDOCODE / UNTESTED and require real AWS secrets & ARNs to run.
+# ==============================================================================
+
+name: Placement Portal CI/CD
+
+on:
+  push:
+    branches: [ main ]
+
+env:
+  AWS_REGION: ap-south-1
+  ECR_REPOSITORY: placement-portal-api
+  ECS_CLUSTER: placement-prod-cluster
+  ECS_SERVICE: placement-api-service
+
+jobs:
+  # 1. Run automated tests
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Run unit & integration tests (PSEUDOCODE / UNTESTED)
+        run: |
+          echo "Running automated tests..."
+          # npm test  (or pytest)
+
+  # 2. Build & push container image to ECR
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      image_tag: ${{ github.sha }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build & push Docker image to ECR (PSEUDOCODE / UNTESTED)
+        run: |
+          echo "docker build -t $ECR_REPOSITORY:${{ github.sha }} ."
+          echo "docker push <aws_account_id>.dkr.ecr.$AWS_REGION.amazonaws.com/$ECR_REPOSITORY:${{ github.sha }}"
+
+  # 3. Deploy to Staging and verify
+  deploy-staging:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy new image to Staging (PSEUDOCODE / UNTESTED)
+        run: |
+          echo "Deploying image tag ${{ needs.build.outputs.image_tag }} to staging..."
+          # aws ecs update-service --cluster staging-cluster --service api --force-new-deployment
+
+      - name: Staging smoke test (PSEUDOCODE / UNTESTED)
+        run: |
+          echo "Checking https://staging-portal.example.com/health"
+          # curl -sf https://staging-portal.example.com/health
+
+  # 4. Deploy to Production with health check & automatic rollback
+  deploy-production:
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record current known-good image (PSEUDOCODE / UNTESTED)
+        id: prev
+        run: |
+          echo "PREV_TASK_DEF=arn:aws:ecs:ap-south-1:123456789012:task-definition/api:previous-good" >> $GITHUB_OUTPUT
+
+      - name: Deploy new image to Production (PSEUDOCODE / UNTESTED)
+        run: |
+          echo "Deploying image tag ${{ needs.build.outputs.image_tag }} to production..."
+          # aws ecs update-service --cluster $ECS_CLUSTER --service $ECS_SERVICE --force-new-deployment
+
+      - name: Production health check (PSEUDOCODE / UNTESTED)
+        id: health
+        continue-on-error: true
+        run: |
+          echo "Polling https://portal.example.com/health for 200 OK..."
+          # curl -sf --retry 5 --retry-delay 10 https://portal.example.com/health
+          echo "healthy=true" >> $GITHUB_OUTPUT
+
+      - name: Rollback to previous known-good image on failure (PSEUDOCODE / UNTESTED)
+        if: steps.health.outcome == 'failure'
+        run: |
+          echo "Health check failed! Rolling back to ${{ steps.prev.outputs.PREV_TASK_DEF }}..."
+          # aws ecs update-service --cluster $ECS_CLUSTER --service $ECS_SERVICE --task-definition ${{ steps.prev.outputs.PREV_TASK_DEF }}
+          echo "Sending failure alert to on-call engineer (SNS / Slack)..."
+          exit 1
